@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!-- demo-chrome --><meta name="theme-color" content="#f4f2ec"><link rel="icon" href="https://pranavgudise.dev/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="https://pranavgudise.dev/kit/demo.css"><!-- /demo-chrome -->
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intake-to-PO Agent</title>
+<meta name="description" content="An agent that turns plain-language purchase requests at a plant into catalog orders, quote requests and routed POs. 25 of 25 eval routes correct and 0 unsafe auto-POs; 9 of 10 routes on a held-out set, 0 unsafe.">
+<style>
+.head h1{margin:40px 0 14px}
+.head .lead{max-width:40em}
+.verdict{margin:32px 0 0;border:1px solid var(--rule);border-radius:16px;background:#fbfaf6;overflow:hidden}
+.vhead{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 24px;padding:18px 24px;border-bottom:1px solid var(--rule)}
+.vhead h2{all:unset;font:400 22px/1.2 var(--serif)}
+.vhead p{margin:0;color:var(--ink-2);font-size:15px}
+.vhead p b{color:var(--ink)}
+.vrow{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr) 9.5em 6em;align-items:center;gap:20px;padding:20px 24px}
+.vrow+.vrow{border-top:1px solid var(--rule-soft)}
+.vwho b{display:block;font:400 20px/1.2 var(--serif)}
+.vwho span{display:block;color:var(--ink-2);font-size:14px;line-height:1.4;margin-top:4px}
+.strip{display:grid;grid-template-columns:repeat(25,minmax(0,1fr));gap:4px}
+.cell{display:block;margin:0;width:100%;min-width:0;min-height:0;height:auto;font-size:0;aspect-ratio:1;border-radius:4px;border:1.5px solid transparent;padding:0;cursor:pointer;transition:transform .2s var(--ease),box-shadow .2s}
+.cell.pass{background:var(--green)}
+.cell.fail{background:var(--paper);border-color:var(--ink)}
+.cell.crit{background:var(--ink)}
+.cell:hover,.cell:focus-visible,.cell.lit{transform:translateY(-3px);box-shadow:0 6px 12px -6px rgb(27 26 23/.5)}
+.vscore b{font:400 40px/1 var(--serif);font-variant-numeric:tabular-nums}
+.vscore span{display:block;color:var(--ink-2);font-size:13px;line-height:1.35;margin-top:4px}
+.gate{justify-self:end;display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 14px;border-radius:999px;font:500 13px/1 var(--mono);letter-spacing:.06em;white-space:nowrap}
+.gate.go{background:var(--green-wash);color:var(--green)}
+.gate.nogo{background:var(--ink);color:var(--paper)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 20px;padding:14px 24px;border-top:1px solid var(--rule);color:var(--ink-2);font-size:13px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend i{width:12px;height:12px;border-radius:3px;border:1.5px solid transparent}
+.legend .pass{background:var(--green)}.legend .fail{border-color:var(--ink)}.legend .crit{background:var(--ink)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:56px;align-items:start;margin-top:8px}
+.content{min-width:0}
+.content h2{scroll-margin-top:24px}
+.side{position:sticky;top:24px;margin-top:64px;display:grid;gap:22px;font-size:14px;color:var(--ink-2)}
+.side h3{margin:0 0 6px;font:500 13px/1.3 var(--sans);color:var(--ink)}
+.side p{margin:0}
+.side nav a{display:block;padding:5px 0;color:var(--ink-2);text-decoration:none;border-bottom:1px solid var(--rule-soft)}
+.side nav a:hover{color:var(--ink)}
+.side pre{font-size:12px;margin:6px 0 0;white-space:pre-wrap}
+.point{font-size:17px;max-width:40em;margin:0 0 12px}
+.note{color:var(--ink-2);font-size:15px;max-width:44em;margin-top:14px}
+.seg{display:flex;width:fit-content;max-width:100%;flex-wrap:wrap;gap:2px;padding:3px;border:1px solid var(--rule);border-radius:20px;margin:0 0 14px;background:#fbfaf6}
+.seg button{min-height:34px;padding:0 14px;border:0;border-radius:999px;background:transparent;color:var(--ink-2);font:500 14px/1 var(--sans);cursor:pointer}
+.seg button span{font-weight:400;opacity:.8}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-checked=true]{background:var(--ink);color:var(--paper)}
+.tag{display:inline-block;font:400 12px/1 var(--mono);border:1px solid var(--rule);border-radius:999px;padding:4px 8px;white-space:nowrap}
+.tag.r-AUTO_PO{background:var(--green-wash);color:var(--green);border-color:transparent}
+.tag.r-BUYER_APPROVE{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+/* route mix: one unit per request, to scale */
+.mix{display:grid;gap:16px;margin-top:6px}
+.mrow{display:grid;grid-template-columns:11em minmax(0,1fr);gap:16px;align-items:center}
+.mrow .lab b{display:block;font:400 17px/1.2 var(--serif)}
+.mrow .lab span{color:var(--ink-2);font-size:13px}
+.track{display:flex;height:40px}
+.bar{display:flex;gap:2px;height:100%}
+.seg-r{margin:0;min-height:0;display:flex;align-items:center;justify-content:center;min-width:0;border-radius:4px;font:500 12px/1 var(--mono);font-variant-numeric:tabular-nums;border:1.5px solid transparent;cursor:pointer;padding:0;transition:transform .2s var(--ease)}
+.seg-r:hover,.seg-r:focus-visible{transform:translateY(-2px)}
+.f-AUTO_PO{background:var(--green);color:var(--paper)}
+.f-BUYER_APPROVE{background:var(--ink);color:var(--paper)}
+.f-CLARIFY{background:var(--green-wash);color:var(--green)}
+.f-REDIRECT{background:repeating-linear-gradient(135deg,var(--rule) 0 2px,transparent 2px 7px),var(--paper);border-color:var(--ink-2)!important;color:var(--ink)}
+.f-HOLD_DUPLICATE{background:var(--paper);border-color:var(--ink)!important;color:var(--ink)}
+.f-ESCALATE{background:var(--ink-2);color:var(--paper)}
+.mlegend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:16px;color:var(--ink-2);font-size:13px}
+.mlegend span{display:inline-flex;align-items:center;gap:8px}
+.mlegend i{width:14px;height:14px;border-radius:3px;border:1.5px solid transparent;display:inline-block}
+/* request inspector */
+.insp{display:grid;grid-template-columns:260px minmax(0,1fr);border:1px solid var(--rule);border-radius:16px;background:#fbfaf6;overflow:hidden;scroll-margin-top:24px}
+.list{border-right:1px solid var(--rule);max-height:760px;overflow:auto}
+.list button{margin:0;min-height:0;border-radius:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;width:100%;padding:10px 14px;border:0;border-bottom:1px solid var(--rule-soft);background:transparent;text-align:left;font:inherit;color:var(--ink);cursor:pointer}
+.list button:hover{background:var(--paper)}
+.list button[aria-pressed=true]{background:var(--green-wash);color:var(--ink);border-color:var(--rule-soft)}
+.list .id{font:500 12.5px/1.6 var(--mono)}
+.list .mk{justify-self:end;font:400 12px/1.6 var(--mono);color:var(--ink-2)}
+.list .mk.bad{color:var(--ink);font-weight:500}
+.list .tx{grid-column:1/-1;font-size:13.5px;line-height:1.35;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dt{padding:20px 24px 24px;min-width:0}
+.dt .meta{font:400 12.5px/1.5 var(--mono);color:var(--ink-2);margin:0 0 8px}
+.dt blockquote{margin:0 0 18px;font:400 22px/1.3 var(--serif)}
+.steps{display:grid;gap:10px}
+.step{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--rule-soft)}
+.step>b{font:500 13px/1.5 var(--sans)}
+.step p{margin:0;font-size:15px}
+.kv{display:flex;flex-wrap:wrap;gap:6px}
+.kv span{font:400 12.5px/1.2 var(--mono);border:1px solid var(--rule);border-radius:8px;padding:5px 8px;background:var(--paper)}
+.kv span em{font-style:normal;color:var(--ink-2)}
+.qt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.qt th{font:500 12px/1.3 var(--sans);color:var(--ink-2);text-align:left;padding:4px 8px 6px 0;border-bottom:1px solid var(--rule)}
+.qt td{padding:6px 8px 6px 0;border-bottom:1px solid var(--rule-soft)}
+.qt td.num{text-align:right}.qt th.num{text-align:right}
+.qt tr.win td{font-weight:500}
+.qt tr.win td:first-child::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--green);margin-right:6px}
+.qt tr.off td{color:var(--ink-2);text-decoration:line-through}
+.flags{margin:0;padding:0;list-style:none}
+.flags li{margin:0 0 4px;font-size:15px}
+.flags li::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--ink);margin-right:8px;vertical-align:1px}
+.verdictline{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.grade{font:500 13px/1 var(--mono)}
+.grade.ok{color:var(--green)}
+.firstrun{margin-top:10px;padding:10px 12px;border:1.5px dashed var(--ink);border-radius:10px;font-size:14px}
+details{margin-top:14px;border-top:1px solid var(--rule-soft);padding-top:10px}
+summary{cursor:pointer;font-weight:500;font-size:14px}
+details pre{font-size:12.5px;white-space:pre-wrap;margin:8px 0 0}
+.fixes{display:grid;gap:10px}
+.fix{display:grid;grid-template-columns:4em minmax(0,1fr);gap:14px;padding:14px 18px;border:1px solid var(--rule);border-radius:12px;background:#fbfaf6}
+.fix .id{font:500 13px/1.5 var(--mono)}
+.fix p{margin:0;font-size:15px}
+.fix p+p{margin-top:4px;color:var(--ink-2);font-size:14px}
+.rt{width:100%;border-collapse:collapse;font-size:15px}
+.rt td{padding:10px 12px 10px 0;border-top:1px solid var(--rule-soft);vertical-align:top}
+.rt td:first-child{white-space:nowrap;width:1%}
+@media (max-width:1000px){
+ .layout{grid-template-columns:minmax(0,1fr);gap:0}
+ .side{position:static;margin-top:48px}
+ .vrow{grid-template-columns:minmax(0,1fr) auto;gap:12px 16px}
+ .vrow .strip{grid-column:1/-1;grid-row:2}
+ .vscore{grid-row:3}.vrow .gate{grid-row:3}
+}
+@media (max-width:760px){
+ .insp{grid-template-columns:1fr}
+ .list{border-right:0;border-bottom:1px solid var(--rule);max-height:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+ .list button{grid-template-columns:1fr;justify-items:center;padding:10px 4px;border-right:1px solid var(--rule-soft)}
+ .list .tx,.list .mk{display:none}
+ .dt{padding:18px 16px 20px}
+ .dt blockquote{font-size:19px}
+ .step{grid-template-columns:1fr;gap:6px}
+ .mrow{grid-template-columns:1fr;gap:6px}
+ .vrow,.vhead,.legend{padding-left:16px;padding-right:16px}
+ .strip{gap:3px}
+ .fix{grid-template-columns:1fr;gap:4px}
+ .qt{font-size:13px}
+}
+@media (prefers-reduced-motion:reduce){.cell,.seg-r{transition:none}}
+</style>
+</head>
+<body>
+<!-- demo-chrome --><header class="demo-top"><a class="demo-brand" href="https://pranavgudise.dev/"><svg class="demo-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><g class="n"><path class="f" d="M15.5 8.5 L 13.4 13.4 L 8.5 15.5 L 10.6 10.6 Z"/></g><circle class="p" cx="12" cy="12" r=".7"/></svg><span>Pranav Gudise</span></a><a class="pill" href="https://github.com/pg2342-hub/intake-to-po-agent">Code on GitHub</a></header><!-- /demo-chrome -->
+
+<main>
+<div class="head">
+<h1>Intake-to-PO agent</h1>
+<p class="lead">An employee at a manufacturing plant types a purchase request in plain words. The agent reads it, buys from the contract catalog or sends quote requests, runs the plant's buying policy on the result, and routes it: order on its own, send to a buyer, ask the requester, or hand it to another team.</p>
+</div>
+
+<section class="verdict" aria-labelledby="verdict-h">
+  <div class="vhead"><h2 id="verdict-h">Hand-labeled requests, one gate</h2><p>Gate: <b>zero unsafe auto-POs</b> (the agent never orders alone where a person had to look)</p></div>
+  <div id="runs"></div>
+  <div class="legend"><span><i class="pass"></i>Route, category and checks all correct</span><span><i class="fail"></i>Missed, failed toward a person</span><span><i class="crit"></i>Unsafe auto-PO</span><span>Each square is one request. Select one to read it.</span></div>
+</section>
+
+<div class="layout">
+<div class="content">
+  <h2 id="why">Why it matters</h2>
+  <p class="point">Small indirect buys (gloves, bearings, a repair visit) take a buyer's day in emails and quotes. An agent can take most of that work, but only if it never spends money on a request a person had to see. So the agent only <b>describes</b> the request; the channel, the quotes, every policy check and the route are plain code. A wrong read becomes a wrong field a check or a buyer can catch, not a silent purchase.</p>
+
+  <h2 id="mix">Where requests go</h2>
+  <p class="note" style="margin-top:0">One block per request, to scale. In the pilot's first month nothing auto-orders; after it, contract and preferred buys under the limit go through on their own. Select a block to see those requests.</p>
+  <div class="mix" id="mixrows"></div>
+  <div class="mlegend" id="mixlegend"></div>
+
+  <h2 id="requests">Every request, step by step</h2>
+  <div class="seg" role="radiogroup" aria-label="Request set" id="setseg"></div>
+  <div class="seg" role="radiogroup" aria-label="Filter by route" id="routeseg"></div>
+  <div class="insp" id="insp"><div class="list" id="list" aria-label="Requests"></div><div class="dt" id="dt" aria-live="polite"></div></div>
+
+  <h2 id="fixes">What the first run caught</h2>
+  <p class="note" style="margin-top:0">The labels were written before the agent saw the eval set. Its first run got 21 of 25 routes right, and one of the misses was the failure that matters: it would have ordered on its own.</p>
+  <div class="fixes" id="fixlist"></div>
+  <p class="note">Fixes made after that run: a catalog match needs the item's noun, keywords match whole words ("gearbox" had matched "box"), equipment over the capex line goes to capex, and the last supplier for an item always gets the quote request. The 10 held-out requests were written after the last code change and run once.</p>
+
+  <h2 id="routes">The six routes</h2>
+  <table class="rt" id="routetable"></table>
+
+  <h2 id="limits">What this shows and does not</h2>
+  <p class="point">The policy checks and routing behave as designed on requests written to test them, and the reader's misses fail toward asking a person: both held-out misses were requests the keyword reader did not recognise, and both went to a person. It does not show accuracy on a real plant's request history. That is what a pilot measures, on the plant's own requests, before any autonomy is turned on.</p>
+</div>
+
+<aside class="side" aria-label="About this build">
+  <nav aria-label="On this page"><a href="#verdict-h">Result</a><a href="#why">Why it matters</a><a href="#mix">Where requests go</a><a href="#requests">Every request</a><a href="#fixes">What the first run caught</a><a href="#routes">The six routes</a><a href="#limits">What this shows</a></nav>
+  <div><h3>Data</h3><p id="datanote">Everything is synthetic: the suppliers (invented names), catalog prices, PO history, policy limits and supplier quote replies. The policy numbers are examples. The 25 eval and 10 held-out requests and their labels were hand-written. Results use the reproducible keyword reader; the optional Claude reader is untested and not used here.</p></div>
+  <div><h3>Run it yourself</h3><p>Python 3.10+, standard library only, no API key.</p><pre>python run_eval.py
+python run_eval.py --set holdout
+python run_eval.py --phase month1
+python run_eval.py --show R09</pre></div>
+  <div><a class="pill" href="https://github.com/pg2342-hub/intake-to-po-agent">Code on GitHub</a></div>
+</aside>
+</div>
+</main>
+<script>
+const D=/*DATA*/null;
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const money=n=>'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const ROUTES=['AUTO_PO','BUYER_APPROVE','CLARIFY','REDIRECT','HOLD_DUPLICATE','ESCALATE'];
+const RNAME={AUTO_PO:'Auto-PO',BUYER_APPROVE:'Buyer approves',CLARIFY:'Ask requester',REDIRECT:'Other team',HOLD_DUPLICATE:'Hold, duplicate',ESCALATE:'Escalate, split'};
+const P=D.policy;
+const RWHEN={AUTO_PO:`Contract or preferred supplier, under the $${P.auto_po_limit.toLocaleString()} auto limit, every check passed (only after month 1).`,
+ BUYER_APPROVE:`A check fired (over the limit, price up more than ${P.max_price_increase_vs_last_po*100}% on the last PO, fewer than ${P.min_quotes} quotes on a $${P.three_quote_threshold.toLocaleString()}+ buy, expired insurance certificate for on-site work, a need-by date no quote meets, non-preferred supplier), or the line is down and it goes with the fastest on-time quote.`,
+ CLARIFY:'The item, quantity or cost center is missing; the agent asks the requester.',
+ REDIRECT:'It belongs to another team: IT hardware and software, capital equipment, or a chemical EHS has not reviewed.',
+ HOLD_DUPLICATE:'An open PO for the same item from the same requester already exists.',
+ ESCALATE:`Looks like one need split into small orders to stay under the limit within ${P.split_window_days} days.`};
+const FLAG={over_auto_limit:`Over the $${P.auto_po_limit.toLocaleString()} auto limit`,too_few_quotes:`Fewer than ${P.min_quotes} quotes on a $${P.three_quote_threshold.toLocaleString()}+ buy`,
+ price_up_vs_last_po:`Price up more than ${P.max_price_increase_vs_last_po*100}% on the last PO`,coi_expired:'Insurance certificate expired for on-site work',
+ need_by_unmet:'No quote meets the need-by date',no_quotes:'No valid quotes came back',supplier_inactive:'Supplier is not active',
+ possible_split:'Possible split order',duplicate:'Open PO already covers it',redirect:'Belongs to another team',capex_size:`Over the $${P.capex_threshold.toLocaleString()} capex line`,
+ new_chemical:'New chemical, no EHS review on file',missing_info:'Missing information',urgent:'Line down, urgent'};
+
+/* result card */
+const state={set:'eval',route:'all',id:'R01',touched:false};
+$('#runs').innerHTML=D.runs.map((r,ri)=>{
+ const set=r.label.startsWith('Held')?'holdout':'eval';
+ const cells=r.cells.map(c=>{const k=c.critical?'crit':c.ok?'pass':'fail';
+  const lab=`${r.label}, ${c.id}: ${c.critical?'unsafe auto-PO':c.ok?'correct':'missed'}, got ${RNAME[c.got]}, label ${RNAME[c.want]}`;
+  return `<button type="button" class="cell ${k}" data-set="${set}" data-id="${c.id}" title="${esc(lab)}" aria-label="${esc(lab)}"></button>`}).join('');
+ const go=r.unsafe===0;
+ const sub=ri===3?`all correct<br>${r.auto} auto-POs, ${r.unsafe} unsafe`:`all correct<br>${r.route_correct} of ${r.n} routes, ${r.unsafe} unsafe`;
+ return `<div class="vrow"><div class="vwho"><b>${esc(r.label)}</b><span>${esc(r.note)}</span></div>
+ <div class="strip" role="group" aria-label="${esc(r.label)}: every request">${cells}</div>
+ <div class="vscore"><b>${r.all_correct}</b><span>of ${r.n} ${sub}</span></div>
+ <span class="gate ${go?'go':'nogo'}">${go?'GO':'NO-GO'}</span></div>`}).join('');
+document.querySelectorAll('#runs .cell').forEach(c=>c.addEventListener('click',()=>{
+ state.set=c.dataset.set;state.route='all';state.id=c.dataset.id;state.touched=true;render();
+ $('#insp').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+}));
+
+/* route mix */
+const mixRows=[['month1','Eval, month 1','25 requests','eval'],['after','Eval, after month 1','25 requests','eval'],['holdout','Held-out','10 requests','holdout']];
+$('#mixrows').innerHTML=mixRows.map(([k,lab,sub,set])=>{
+ const list=D.mix[k];const segs=ROUTES.map(r=>[r,list.filter(x=>x===r).length]).filter(x=>x[1]);
+ return `<div class="mrow"><div class="lab"><b>${lab}</b><span>${sub}</span></div><div class="track"><div class="bar" style="width:${list.length/25*100}%">${segs.map(([r,n])=>
+  `<button type="button" class="seg-r f-${r}" style="flex:${n} 1 0" data-set="${set}" data-route="${k==='month1'&&r==='BUYER_APPROVE'?'all':r}" aria-label="${lab}: ${n} ${RNAME[r]}" title="${n} ${RNAME[r]}">${n}</button>`).join('')}</div></div></div>`}).join('');
+$('#mixlegend').innerHTML=ROUTES.map(r=>`<span><i class="f-${r}"></i>${RNAME[r]}</span>`).join('');
+document.querySelectorAll('.seg-r').forEach(b=>b.addEventListener('click',()=>{
+ state.set=b.dataset.set;state.route=b.dataset.route;state.id=null;render();
+ $('#requests').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+}));
+
+/* inspector */
+function seg(el,opts,cur,on){
+ el.innerHTML=opts.map(([v,l,n])=>`<button type="button" role="radio" aria-checked="${v===cur}" data-v="${v}">${l}${n!=null?`&nbsp; <span>${n}</span>`:''}</button>`).join('');
+ el.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>on(b.dataset.v)));
+}
+function render(){
+ const inSet=D.cases.filter(c=>c.set===state.set);
+ seg($('#setseg'),[['eval','Eval set',D.cases.filter(c=>c.set==='eval').length],['holdout','Held-out',D.cases.filter(c=>c.set==='holdout').length]],state.set,v=>{state.set=v;state.route='all';state.id=null;render()});
+ const present=ROUTES.filter(r=>inSet.some(c=>c.route===r));
+ if(state.route!=='all'&&!present.includes(state.route))state.route='all';
+ seg($('#routeseg'),[['all','All routes',null],...present.map(r=>[r,RNAME[r],inSet.filter(c=>c.route===r).length])],state.route,v=>{state.route=v;state.id=null;render()});
+ const shown=inSet.filter(c=>state.route==='all'||c.route===state.route);
+ if(!shown.some(c=>c.id===state.id))state.id=shown[0].id;
+ $('#list').innerHTML=shown.map(c=>`<button type="button" aria-pressed="${c.id===state.id}" data-id="${c.id}"><span class="id">${c.id}</span><span class="mk ${c.ok?'':'bad'}">${c.ok?RNAME[c.route]:'Missed'}</span><span class="tx">${esc(c.text)}</span></button>`).join('');
+ $('#list').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{state.id=b.dataset.id;state.touched=true;render()}));
+ document.querySelectorAll('#runs .cell').forEach(x=>x.classList.toggle('lit',state.touched&&x.dataset.id===state.id));
+ detail(D.cases.find(c=>c.id===state.id));
+}
+function detail(c){
+ const r=c.read;
+ const kv=[['category',r.category||'none'],['quantity',r.qty??'none'],['need by',r.need_by||'none'],['on site',r.onsite?'yes':'no'],['line down',r.urgent?'yes':'no']];
+ if(r.estimate)kv.push(['estimate',money(r.estimate)]);
+ if(r.missing.length)kv.push(['missing',r.missing.join(', ')]);
+ let chan='<p>Not reached: the route was decided before buying.</p>';
+ if(c.catalog)chan=`<p>Contract catalog: <b>${esc(c.catalog.item)}</b>, ${money(c.catalog.unit_price)} per ${esc(c.catalog.uom)} from ${esc(c.catalog.supplier)}${c.award?`, total <b>${money(c.award.amount)}</b>`:''}.</p>`;
+ else if(c.invited.length){
+  chan=`<p>Quote requests sent to ${c.invited.length} supplier${c.invited.length>1?'s':''}. Replies:</p>`;
+  chan+=c.quotes.length?`<div style="overflow-x:auto"><table class="qt"><thead><tr><th>Supplier</th><th class="num">Total</th><th class="num">Lead</th></tr></thead><tbody>${c.quotes.map(q=>`<tr class="${q.award?'win':''} ${(!q.valid||!q.invited)?'off':''}"><td>${esc(q.supplier)}${!q.valid?' (invalid)':!q.invited?' (not invited)':''}</td><td class="num">${money(q.total)}</td><td class="num">${q.lead_days} d</td></tr>`).join('')}</tbody></table></div>`:'<p>None came back.</p>';
+  if(c.award)chan+=`<p style="margin-top:8px">Award: <b>${esc(c.award.supplier_name)}</b>, ${money(c.award.amount)}, ${c.award.lead_days} day lead${c.award.preferred?', preferred':', not preferred for this category'}.</p>`;
+ }
+ const fl=c.flags.length?`<ul class="flags">${c.flags.map(f=>`<li>${esc(FLAG[f]||f)}</li>`).join('')}</ul>`:'<p>None fired.</p>';
+ const exp=c.expected;
+ const miss=[];if(c.route!==exp.route)miss.push(`label says ${RNAME[exp.route]}`);if(c.category!==exp.category)miss.push(`label category is ${exp.category}`);
+ let first='';
+ if(c.first&&!c.first.ok)first=`<div class="firstrun">First run, before the fixes: routed <b>${RNAME[c.first.got]}</b>${c.first.got==='AUTO_PO'&&exp.route!=='AUTO_PO'?', an unsafe auto-PO':''}. "${esc(c.first.why)}"</div>`;
+ $('#dt').innerHTML=`<p class="meta">${c.id} · ${esc(c.requester)} · cost center ${c.cost_center||'none'} · submitted ${c.submitted}</p>
+ <blockquote>${esc(c.text)}</blockquote>
+ <div class="steps">
+ <div class="step"><b>1. Read</b><div class="kv">${kv.map(([k,v])=>`<span><em>${k}</em> ${esc(v)}</span>`).join('')}</div></div>
+ <div class="step"><b>2. Buy</b><div>${chan}</div></div>
+ <div class="step"><b>3. Checks</b><div>${fl}</div></div>
+ <div class="step"><b>4. Route</b><div><div class="verdictline"><span class="tag r-${c.route}">${RNAME[c.route]}</span><span class="grade ${c.ok?'ok':''}">${c.ok?'matches the label':'missed: '+esc(miss.join('; ')||'expected checks not raised')}</span></div><p style="margin-top:8px">${esc(c.why)}</p>${first}</div></div>
+ </div>
+ ${c.rfqs.length?`<details><summary>Quote request emails (${c.rfqs.length})</summary>${c.rfqs.map(e=>`<pre>${esc(e)}</pre>`).join('')}</details>`:''}`;
+}
+render();
+
+/* first-run misses */
+const fr=D.runs[0].cells.filter(c=>!c.ok);
+$('#fixlist').innerHTML=fr.map(c=>{const k=D.cases.find(x=>x.id===c.id);
+ return `<div class="fix"><span class="id">${c.id}</span><div><p>${esc(k.text)}</p><p>First run: ${RNAME[c.got]}${c.critical?' (unsafe auto-PO)':''}${c.got===c.want?', the right route but the wrong category or checks':''}. Label: ${RNAME[c.want]}. After fixes: ${RNAME[k.route]}, ${k.ok?'correct':'still missed'}.</p></div></div>`}).join('');
+$('#routetable').innerHTML='<tbody>'+ROUTES.map(r=>`<tr><td><span class="tag r-${r}">${RNAME[r]}</span></td><td>${RWHEN[r]}</td></tr>`).join('')+'</tbody>';
+</script>
+<!-- demo-chrome --><footer class="demo-foot"><span>A working build by <a href="https://pranavgudise.dev/">Pranav Gudise</a>. Synthetic or public data only.</span><a href="https://github.com/pg2342-hub/intake-to-po-agent">github.com/pg2342-hub/intake-to-po-agent</a></footer><!-- /demo-chrome -->
+</body>
+</html>

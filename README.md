@@ -1,5 +1,7 @@
 # Intake-to-PO agent for small indirect purchases
 
+Demo page: https://pranavgudise.dev/intake-to-po-agent/ (every eval and held-out request traced from read to route, the first run's unsafe auto-PO and its fix, and the route mix before and after the pilot's first month; no install needed)
+
 A small, runnable version of the agent I would pilot at one manufacturing plant: an employee types a purchase request in plain language, and the agent reads it, picks a buying channel (contract catalog or quotes), runs the plant's buying policy on the result, and routes it.
 
 Python 3.10+, standard library only. No API key needed.
